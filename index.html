@@ -3870,6 +3870,7 @@
                       <input type="file" accept="image/*" onchange="previewBankLogo(event, 0)" class="hidden" />
                     </label>
                   </div>
+<input type="url" placeholder="Atau tempel URL logo bank (https://...)" oninput="setImageUrl('pay-logo-preview-0', this.value)" value="${imageUrlValue(acc0.logo)}" class="w-full mt-2 px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                   <input id="pay-bank-0" type="text" value="${acc0.bank}" placeholder="Nama Bank (mis: Bank BRI)" class="w-full p-2.5 rounded-xl border border-slate-200 text-sm bg-white outline-none focus:border-brandBlue" />
                   <input id="pay-norek-0" type="text" value="${acc0.norek}" placeholder="Nomor Rekening" class="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-mono bg-white outline-none focus:border-brandBlue" />
                   <input id="pay-an-0" type="text" value="${acc0.atas_nama}" placeholder="Atas Nama" class="w-full p-2.5 rounded-xl border border-slate-200 text-sm bg-white outline-none focus:border-brandBlue" />
@@ -3885,6 +3886,7 @@
                       <input type="file" accept="image/*" onchange="previewBankLogo(event, 1)" class="hidden" />
                     </label>
                   </div>
+<input type="url" placeholder="Atau tempel URL logo bank (https://...)" oninput="setImageUrl('pay-logo-preview-1', this.value)" value="${imageUrlValue(acc1.logo)}" class="w-full mt-2 px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                   <input id="pay-bank-1" type="text" value="${acc1.bank}" placeholder="Nama Bank (mis: Bank BSI)" class="w-full p-2.5 rounded-xl border border-slate-200 text-sm bg-white outline-none focus:border-brandBlue" />
                   <input id="pay-norek-1" type="text" value="${acc1.norek}" placeholder="Nomor Rekening" class="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-mono bg-white outline-none focus:border-brandBlue" />
                   <input id="pay-an-1" type="text" value="${acc1.atas_nama}" placeholder="Atas Nama" class="w-full p-2.5 rounded-xl border border-slate-200 text-sm bg-white outline-none focus:border-brandBlue" />
@@ -3900,6 +3902,7 @@
                   <i class="fa-solid fa-upload mr-1.5"></i> Upload Gambar QRIS
                   <input type="file" accept="image/*" onchange="previewPaymentQris(event)" class="hidden" />
                 </label>
+<input type="url" placeholder="Atau tempel URL gambar QRIS (https://...)" oninput="setImageUrl('pay-qris-preview', this.value)" value="${imageUrlValue(payInfo.qris_img)}" class="w-full mt-2 px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                 <div class="mt-auto pt-2">
                   <button type="button" onclick="savePaymentSettings()" class="w-full py-3.5 bg-brandGreen hover:bg-brandGreenDark text-white font-bold rounded-xl shadow text-sm transition">
                     <i class="fa-solid fa-floppy-disk mr-1.5"></i> Simpan Semua Pengaturan
@@ -5059,6 +5062,16 @@
         </body></html>
       `);
       win.document.close();
+    }
+
+    // Isi kolom URL hanya untuk gambar dari tautan (bukan hasil upload atau gambar contoh)
+    function imageUrlValue(src) {
+      return /^https:\/\//.test(src || '') && !src.includes('placehold.co') ? src.replace(/"/g, '&quot;') : '';
+    }
+
+    function setImageUrl(imgId, url) {
+      const img = document.getElementById(imgId);
+      if (img && /^https:\/\/\S+$/.test(url.trim())) img.src = url.trim();
     }
 
     function previewPaymentQris(e) {
