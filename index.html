@@ -3946,7 +3946,8 @@
             </div>
             <div class="shrink-0 flex flex-col items-center gap-1.5">
               <img src="${payInfo.qris_img}" alt="QRIS RUMBEL SAGA" class="w-36 h-36 rounded-2xl object-contain bg-white border border-slate-200 p-1.5 shadow-sm" />
-              <span class="text-[10px] font-bold text-slate-500">Scan QRIS</span>
+              <span class="text-[10px] text-slate-400">Ketuk gambar untuk memperbesar</span>
+              <button type="button" onclick="downloadQris()" class="px-3 py-1.5 rounded-lg bg-blue-50 text-brandBlue border border-blue-200 text-[11px] font-bold"><i class="fa-solid fa-download mr-1"></i> Download QRIS</button>
             </div>
           </div>
         </div>
@@ -5769,6 +5770,41 @@ async function resumeSession() {
   } finally { BUSY = false; }
 }
 resumeSession();
+
+/* ===== QRIS: PERBESAR & DOWNLOAD ===== */
+document.addEventListener('click', e => {
+  const img = e.target.closest('img[alt="QRIS RUMBEL SAGA"]');
+  if (!img) return;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.9);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;cursor:zoom-out';
+  const big = document.createElement('img');
+  big.src = img.src;
+  big.style.cssText = 'width:min(92vw,80vh);max-height:85vh;object-fit:contain;background:#fff;border-radius:16px;padding:8px';
+  box.append(big, Object.assign(document.createElement('span'), { textContent: 'Ketuk di mana saja untuk menutup', style: 'color:#fff;font-size:12px' }));
+  box.onclick = () => box.remove();
+  document.body.appendChild(box);
+});
+
+async function downloadQris() {
+  const src = getPaymentInfo().qris_img;
+  if (!src || src.includes('placehold.co')) return showToast('QRIS belum diatur oleh admin.', 'warning');
+  try {
+    const res = await fetch(src);
+    if (!res.ok) throw new Error();
+    const blob = await res.blob();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'QRIS-RUMBEL-SAGA.' + (blob.type.split('/')[1] || 'png');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  } catch (e) {
+    // Sebagian hosting gambar melarang unduh langsung: buka gambarnya agar bisa disimpan manual
+    window.open(src, '_blank');
+    showToast('Tekan lama gambar, lalu pilih Simpan.', 'info');
+  }
+}
 </script>
 </body>
 </html>
