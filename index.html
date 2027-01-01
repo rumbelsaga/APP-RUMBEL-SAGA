@@ -1843,6 +1843,7 @@
               <h3 class="font-bold text-slate-800 text-base">Daftar Siswa & Foto Referensi</h3>
               <p class="text-[11px] text-slate-500">Upload foto referensi wajah menghadap depan agar guru mudah memverifikasi presensi selfie.</p>
             </div>
+            <button onclick="openImportModal()" class="px-4 py-2.5 bg-brandBlue text-white text-xs font-bold rounded-xl"><i class="fa-solid fa-file-import mr-1"></i> Import Excel</button>
             <button onclick="openAddStudentModal()" class="px-4 py-2.5 bg-brandGreen hover:bg-brandGreenDark text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-2 shrink-0">
               <i class="fa-solid fa-plus"></i> Tambah Siswa
             </button>
@@ -5881,6 +5882,95 @@ function renderSecurity() {
     ${card('Password', 'Ganti password akun Anda secara berkala.', 'Ganti Password', 'openPasswordModal()')}
     ${CURRENT_USER?.role === 'admin' ? card('Akun Kiosk &amp; Google Authenticator', 'Atur akun khusus absen wajah dan kode verifikasi admin.', 'Kelola', 'openSecurityModal()') : ''}
   </div>`;
+}
+
+/* ===== IMPOR SISWA DARI EXCEL ===== */
+const IMPORT_HEADS = ['Nama', 'Kelas', 'Program', 'Guru Utama', 'Nama Wali', 'No WA Wali'];
+let importRows = [];
+
+function loadXlsx() {
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    sc.onload = ok; sc.onerror = fail;
+    document.head.appendChild(sc);
+  });
+}
+
+async function writeXlsx(sheets, fileName) {
+  await loadXlsx();
+  const book = XLSX.utils.book_new();
+  sheets.forEach(([name, rows]) => XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name));
+  XLSX.writeFile(book, fileName);
+}
+
+function downloadTemplate() {
+  writeXlsx([
+    ['Siswa', [IMPORT_HEADS]],
+    ['Petunjuk', [['Isi data di tab Siswa. Nama dan Kelas wajib.'], ['Program: boleh kosong; beberapa program dipisah koma.'], [], ['Pilihan Kelas:'], ...DB.programs.map(p => [p.nama])]]
+  ], 'template-siswa.xlsx');
+}
+
+function openImportModal() {
+  importRows = [];
+  openModal('Import Siswa dari Excel', `<div class="space-y-3 text-xs">
+    <button type="button" onclick="downloadTemplate()" class="w-full py-2.5 rounded-xl border border-slate-200 font-bold">1. Unduh Template</button>
+    <label class="block font-bold">2. Pilih file yang sudah diisi<input type="file" accept=".xlsx,.xls,.csv" onchange="readImport(this)" class="block mt-1 w-full" /></label>
+    <label class="flex items-center gap-2"><input type="checkbox" id="imp-invoice" /> Terbitkan tagihan bulan ini</label>
+    <div id="imp-preview"></div></div>`);
+}
+
+async function readImport(input) {
+  if (!input.files[0]) return;
+  const safe = v => v.replace(/[<>&"]/g, '');
+  try {
+    await loadXlsx();
+    const book = XLSX.read(await input.files[0].arrayBuffer());
+    const data = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { defval: '', raw: false });
+    const cell = (r, h) => safe(String(r[h] ?? '').trim());
+    const seen = new Set();
+    importRows = data.map(r => {
+      let wa = cell(r, 'No WA Wali').replace(/[^0-9]/g, '');
+      if (wa.startsWith('8')) wa = '0' + wa; // Excel sering membuang angka 0 di depan
+      const row = { nama: cell(r, 'Nama'), kelas: cell(r, 'Kelas'), program: cell(r, 'Program'), guru: cell(r, 'Guru Utama'), wali: cell(r, 'Nama Wali'), wa };
+      const key = (row.nama + '|' + (wa || '-')).toLowerCase();
+      row.error = !row.nama ? 'Nama kosong' : !DB.programs.some(p => p.nama.toLowerCase() === row.kelas.toLowerCase()) ? 'Kelas tidak dikenal'
+        : seen.has(key) || DB.students.some(s => (s.nama + '|' + s.hp_wali).toLowerCase() === key) ? 'Sudah ada / ganda' : '';
+      seen.add(key);
+      return row;
+    });
+  } catch (e) { return showToast('File tidak bisa dibaca.', 'error'); }
+  const good = importRows.filter(r => !r.error).length;
+  document.getElementById('imp-preview').innerHTML = `<p class="font-bold mb-2">${good} siap disimpan, ${importRows.length - good} bermasalah (tidak ikut disimpan)</p>
+    <div class="max-h-48 overflow-auto border border-slate-100 rounded-xl">${importRows.map(r => `<div class="flex justify-between gap-2 px-3 py-1.5 border-b border-slate-50"><span>${r.nama || '-'} • ${r.kelas || '-'}</span><b class="${r.error ? 'text-red-600' : 'text-brandGreen'}">${r.error || 'OK'}</b></div>`).join('')}</div>
+    ${good ? `<button type="button" id="imp-save" onclick="runImport()" class="w-full mt-3 py-2.5 bg-brandGreen text-white font-bold rounded-xl">3. Simpan ${good} Siswa</button>` : ''}`;
+}
+
+async function runImport() {
+  if (BUSY) return showToast('Masih menyimpan data lain, coba lagi sebentar.', 'warning');
+  BUSY = true;
+  const rows = importRows.filter(r => !r.error), results = [];
+  const button = document.getElementById('imp-save');
+  const tagihan = document.getElementById('imp-invoice').checked;
+  button.disabled = true;
+  try {
+    for (let i = 0; i < rows.length; i += 10) {
+      button.textContent = `Menyimpan ${i} / ${rows.length}... jangan tutup halaman`;
+      results.push(...await api('impor', { rows: rows.slice(i, i + 10), tagihan }));
+    }
+  } catch (e) { showToast(e.server ? e.message : 'Koneksi terputus. Cek Data Siswa sebelum mengulang.', 'error'); }
+  BUSY = false;
+  await loadData().catch(() => {});
+  if (!results.length) { button.disabled = false; button.textContent = 'Coba lagi'; return; }
+  const table = [['ID', 'Nama', 'Hasil', 'Username Siswa', 'Password Siswa', 'Username Wali', 'Password Wali'],
+    ...results.map(r => [r.id, r.nama, r.hasil, r.username, r.password, r.username_wali, r.password_wali])];
+  window.downloadAccounts = () => writeXlsx([['Akun', table]], 'akun-siswa-baru.xlsx');
+  navigate('students');
+  openModal('Impor Selesai', `<div class="space-y-3 text-xs"><p class="font-bold">${results.filter(r => r.username).length} dari ${rows.length} siswa tersimpan.</p>
+    <p class="text-red-600">Unduh daftar akun SEKARANG. Password tidak bisa dilihat lagi setelah jendela ini ditutup.</p>
+    <button type="button" onclick="downloadAccounts()" class="w-full py-2.5 bg-brandBlue text-white font-bold rounded-xl">Unduh Daftar Akun</button></div>`);
+  downloadAccounts();
 }
 
 resumeSession();
