@@ -804,6 +804,7 @@
         journals: ['Jurnal & Perkembangan Belajar', 'Dokumentasi materi, hasil belajar, dan catatan guru'],
         finance: ['Keuangan & Pembayaran', 'Tagihan bulanan reguler dan cicilan kursus komputer'],
         notifications: ['Pengumuman & Notifikasi', 'Informasi terbaru untuk seluruh warga RUMBEL SAGA'],
+        security: ['Keamanan', 'Password dan perlindungan akun'],
         settings: ['Pengaturan Aplikasi', 'Identitas header aplikasi, template PDF, dan siklus tahun ajaran']
       };
       const [t, st] = titles[pageId] || ['Dashboard', ''];
@@ -822,6 +823,7 @@
       else if (pageId === 'finance') area.innerHTML = renderFinance();
       else if (pageId === 'notifications') area.innerHTML = renderNotifications();
       else if (pageId === 'settings') area.innerHTML = renderSettings();
+      else if (pageId === 'security') area.innerHTML = renderSecurity();
     }
 
     function renderDashboard() {
@@ -5733,10 +5735,6 @@ function clearToken() { localStorage.removeItem(SESSION_KEY); sessionStorage.rem
 document.getElementById('login-password').closest('form').querySelector('[type="submit"]').insertAdjacentHTML('beforebegin',
   '<label class="flex items-center gap-2 text-xs text-slate-600 my-2"><input type="checkbox" id="login-remember" class="w-4 h-4" /> Tetap masuk di perangkat ini (30 hari)</label>');
 
-document.body.insertAdjacentHTML('beforeend',
-  '<button type="button" id="btn-password" onclick="openPasswordModal()" class="hidden fixed bottom-20 right-4 z-40 px-3 py-2 rounded-full bg-white border border-slate-200 shadow-lg text-[11px] font-bold text-slate-700">🔑 Ganti Password</button>');
-// Tombol hanya tampil setelah login, dan hanya di dashboard
-setInterval(() => document.getElementById('btn-password').classList.toggle('hidden', !TOKEN || ACTIVE_PAGE !== 'dashboard'), 500);
 
 function openPasswordModal() {
   const field = (id, label) => `<input id="${id}" type="password" placeholder="${label}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />`;
@@ -5791,13 +5789,10 @@ navigate = page => baseNavigate(isKioskUser() ? 'face_attendance' : page);
 buildMenus = () => { if (!isKioskUser()) baseMenus(); };
 
 document.body.insertAdjacentHTML('beforeend',
-  '<button type="button" id="btn-security" onclick="openSecurityModal()" class="hidden fixed bottom-32 right-4 z-40 px-3 py-2 rounded-full bg-white border border-slate-200 shadow-lg text-[11px] font-bold text-slate-700">🛡️ Keamanan</button>' +
   '<button type="button" id="btn-kiosk-exit" onclick="logout()" class="hidden fixed bottom-4 right-4 z-40 px-3 py-2 rounded-full bg-red-50 border border-red-200 text-[11px] font-bold text-red-600">Keluar Kiosk</button>');
 setInterval(() => {
   document.body.classList.toggle('kiosk', isKioskUser());
   document.getElementById('btn-kiosk-exit').classList.toggle('hidden', !isKioskUser());
-  document.getElementById('btn-security').classList.toggle('hidden', !TOKEN || CURRENT_USER?.role !== 'admin' || ACTIVE_PAGE !== 'dashboard');
-  if (isKioskUser()) document.getElementById('btn-password').classList.add('hidden');
 }, 500);
 
 const secInput = (id, label, type = 'text') => `<input id="${id}" type="${type}" placeholder="${label}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />`;
@@ -5873,6 +5868,20 @@ installButton.onclick = async () => {
   await installPrompt.userChoice;
   installPrompt = null;
 };
+
+/* ===== MENU KEAMANAN ===== */
+const baseMenuItems = getMenuItems;
+getMenuItems = () => [...baseMenuItems(), { id: 'security', label: 'Keamanan', icon: 'fa-shield-halved' }];
+
+function renderSecurity() {
+  const card = (title, text, label, action) => `<div class="bg-white rounded-3xl border border-slate-100 shadow-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div><h3 class="font-bold text-slate-800 text-sm">${title}</h3><p class="text-xs text-slate-500 mt-1">${text}</p></div>
+    <button type="button" onclick="${action}" class="px-4 py-2.5 rounded-xl bg-brandBlue text-white text-xs font-bold shrink-0">${label}</button></div>`;
+  return `<div class="space-y-4">
+    ${card('Password', 'Ganti password akun Anda secara berkala.', 'Ganti Password', 'openPasswordModal()')}
+    ${CURRENT_USER?.role === 'admin' ? card('Akun Kiosk &amp; Google Authenticator', 'Atur akun khusus absen wajah dan kode verifikasi admin.', 'Kelola', 'openSecurityModal()') : ''}
+  </div>`;
+}
 
 resumeSession();
 
