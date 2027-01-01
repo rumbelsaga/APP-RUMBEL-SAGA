@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>RUMBEL SAGA - Sistem Manajemen Bimbingan Belajar</title>
   <meta name="theme-color" content="#0180df" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
@@ -5847,6 +5850,29 @@ async function confirm2fa() {
 async function stop2fa() {
   if (await secCall('matikan2fa', { password: secValue('sec-pass'), kode: secValue('sec-code') })) { closeModal(); showToast('Authenticator dimatikan.', 'success'); }
 }
+
+/* ===== PWA: SERVICE WORKER & TOMBOL INSTAL ===== */
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js');
+
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+let installPrompt = null;
+
+document.body.insertAdjacentHTML('beforeend',
+  '<button type="button" id="btn-install" class="hidden fixed bottom-4 left-4 z-50 px-4 py-2.5 rounded-full bg-brandGreen text-white shadow-lg text-xs font-bold">📲 Instal Aplikasi</button>');
+const installButton = document.getElementById('btn-install');
+// Hanya tampil di halaman login, supaya tidak menutupi menu
+const showInstall = () => installButton.classList.toggle('hidden', isInstalled() || !!CURRENT_USER || !(installPrompt || isIos));
+setInterval(showInstall, 500);
+
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { installPrompt = null; showToast('Aplikasi berhasil dipasang.', 'success'); });
+installButton.onclick = async () => {
+  if (!installPrompt) return alert('Di iPhone: buka lewat Safari, tekan tombol Bagikan, lalu pilih "Tambahkan ke Layar Utama".');
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+};
 
 resumeSession();
 
