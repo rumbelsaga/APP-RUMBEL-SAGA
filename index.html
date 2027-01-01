@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>RUMBEL SAGA - Sistem Manajemen Bimbingan Belajar</title>
+  <title>RUMBEL SAGA - Minat Belajar Menjadi Tumbuh</title>
   <meta name="theme-color" content="#0180df" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icon-192.png" />
@@ -952,6 +952,7 @@
               <div class="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-sm font-extrabold">
                 <span class="text-brandGreen">Hadir: ${jmlHadir}</span>
                 ${['Izin', 'Sakit', 'Alpa'].map(st => `<span class="text-slate-700">${st}: ${absenBulanIni.filter(a => a.status === st).length}</span>`).join('')}
+                ${classBreakdown(s, absenBulanIni)}
               </div>
             </div>
             <div class="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
@@ -1279,7 +1280,7 @@
       FACE_LAST_DETECTED_ID = s.id;
       FACE_LAST_DETECTED_TIME = nowMs;
 
-      const already = DB.attendance.find(a => a.id_siswa === s.id && a.tanggal === today);
+      const already = findDuplicate(s, today);
       const statusBox = document.getElementById('face-last-status');
       const voiceCfg = getVoiceSettings();
 
@@ -5510,7 +5511,7 @@
       if (!studentId) return showToast('Pilih siswa terlebih dahulu!', 'warning');
       const s = DB.students.find(x => x.id === studentId);
       const today = new Date().toISOString().slice(0, 10);
-      const already = DB.attendance.find(a => a.id_siswa === s.id && a.tanggal === today);
+      const already = findDuplicate(s, today);
       if (already && !allowDuplicate) {
         return openModal('Peringatan Presensi Duplikat', `<div class="space-y-4"><p class="text-xs text-slate-600"><strong>${s.nama}</strong> sudah tercatat <strong>${already.status}</strong> pada ${already.jam}. Tetap simpan?</p><div class="flex gap-2"><button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">Batal</button><button onclick="closeModal(); saveGuruAttendance(${forceOffline}, true)" class="flex-1 py-2.5 rounded-xl bg-brandOrange text-white text-xs font-bold">Tetap Simpan</button></div></div>`);
       }
@@ -5565,7 +5566,7 @@ const keyOf = (c, r) => r[c === 'payments' ? 'no' : c === 'programs' ? 'nama' : 
 const clean = r => { const o = { ...r }; ['_k', 'password', 'username', 'wali_password', 'wali_username'].forEach(k => delete o[k]); Object.keys(o).forEach(k => { if (dataRef[o[k]]) o[k] = dataRef[o[k]]; }); return o; };
 const stamp = (c, r) => JSON.stringify(c === 'users' ? r : clean(r));
 const clientId = a => `${a.id_siswa}|${a.tanggal}|${a.jam}`;
-const absen = a => api('absen', { studentId: a.id_siswa, status: a.status, sesi: a.sesi, catatan: a.catatan, foto: dataRef[a.foto] || a.foto, tanggal: a.tanggal, jam: a.jam, clientId: clientId(a), allowDuplicate: true });
+const absen = a => api('absen', { studentId: a.id_siswa, status: a.status, kelas: a.kelas, sesi: a.sesi, catatan: a.catatan, foto: dataRef[a.foto] || a.foto, tanggal: a.tanggal, jam: a.jam, clientId: clientId(a), allowDuplicate: true });
 
 // Indikator koneksi ke server
 function setOnline(on) {
@@ -5607,6 +5608,7 @@ function pending() {
     (DB[c] || []).forEach(r => {
       const k = keyOf(c, r); now[k] = 1;
       const isNew = !(k in SNAP[c]);
+      if (isNew && needsClass(c, r)) return; // tunggu kelas sesi dipilih
       if (isNew || SNAP[c][k] !== stamp(c, r)) ops.push({ c, k, r, isNew });
     });
     Object.keys(SNAP[c]).forEach(k => { if (!now[k]) ops.push({ c, k, del: true }); });
@@ -5972,6 +5974,56 @@ async function runImport() {
     <button type="button" onclick="downloadAccounts()" class="w-full py-2.5 bg-brandBlue text-white font-bold rounded-xl">Unduh Daftar Akun</button></div>`);
   downloadAccounts();
 }
+
+/* ===== KELAS PER SESI (siswa dengan lebih dari satu program) ===== */
+const programsOf = id => (DB.students.find(s => s.id === id)?.programs || []);
+const studentOfRecord = (c, r) => c === 'attendance' ? r.id_siswa : (r.student_ids || []).length === 1 ? r.student_ids[0] : null;
+const needsClass = (c, r) => (c === 'attendance' || c === 'journals') && !r._kelasOk && programsOf(studentOfRecord(c, r)).length > 1;
+
+// Peringatan duplikat baru muncul bila absen hari itu sudah sebanyak jumlah programnya
+function findDuplicate(s, date) {
+  const list = DB.attendance.filter(a => a.id_siswa === s.id && a.tanggal === date);
+  return list.length >= Math.max(1, (s.programs || []).length) ? list[0] : undefined;
+}
+
+function classBreakdown(s, list) {
+  if ((s.programs || []).length < 2) return '';
+  const rows = s.programs.map(p => `${p}: ${list.filter(a => a.kelas === p && (a.status === 'Hadir' || a.status === 'Terlambat')).length} hadir`);
+  return `<span class="w-full text-[11px] font-semibold text-slate-500">${rows.join(' • ')}</span>`;
+}
+
+function askClass() {
+  if (!TOKEN || !SNAP.users || document.getElementById('class-picker') || CURRENT_USER?.role === 'wali' || CURRENT_USER?.role === 'siswa') return;
+  for (const c of ['attendance', 'journals']) {
+    const record = (DB[c] || []).find(r => !(keyOf(c, r) in SNAP[c]) && needsClass(c, r));
+    if (!record) continue;
+    const student = DB.students.find(s => s.id === studentOfRecord(c, record));
+    const box = document.createElement('div');
+    box.id = 'class-picker';
+    box.style.cssText = 'position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,.75);display:flex;align-items:center;justify-content:center;padding:16px';
+    box.innerHTML = `<div class="bg-white rounded-3xl p-5 w-full max-w-sm space-y-3 text-center">
+      <p class="text-sm font-bold text-slate-800"></p><p class="text-xs text-slate-500">${c === 'attendance' ? 'Presensi' : 'Jurnal'} ini untuk kelas apa?</p></div>`;
+    box.querySelector('p').textContent = student.nama;
+    const done = DB.attendance.filter(a => a !== record && a.id_siswa === student.id && a.tanggal === record.tanggal).map(a => a.kelas);
+    student.programs.forEach(p => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'w-full py-3 rounded-xl bg-brandBlue text-white text-sm font-bold';
+      button.textContent = p + (c === 'attendance' && done.includes(p) ? ' (sudah absen hari ini)' : '');
+      button.onclick = () => {
+        record.kelas = c === 'attendance' ? p : `${p} • ${student.nama}`;
+        record._kelasOk = true;
+        box.remove();
+        if (!['face_attendance', 'attendance'].includes(ACTIVE_PAGE)) navigate(ACTIVE_PAGE);
+        sync();
+      };
+      box.firstElementChild.appendChild(button);
+    });
+    document.body.appendChild(box);
+    return;
+  }
+}
+setInterval(askClass, 400);
 
 resumeSession();
 
