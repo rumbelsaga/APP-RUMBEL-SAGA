@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>RUMBEL SAGA - Minat Belajar Menjadi Tumbuh</title>
+  <title>RUMBEL SAGA - Sistem Manajemen Bimbingan Belajar</title>
   <meta name="theme-color" content="#0180df" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icon-192.png" />
@@ -794,7 +794,7 @@
       });
 
       const titles = {
-        dashboard: ['Dashboard', 'Ringkasan operasional RUMBEL SAGA'],
+        dashboard: ['Dashboard', ({ admin: 'Ringkasan operasional RUMBEL SAGA', guru: 'Ringkasan mengajar dan jurnal Anda', siswa: 'Ringkasan belajar dan kehadiranmu', wali: 'Dampingi langkah belajar Ananda setiap hari' })[CURRENT_USER?.role] || 'Ringkasan RUMBEL SAGA'],
         face_attendance: ['Absen Wajah (Kiosk Kantor)', 'Standby webcam untuk presensi otomatis dengan notifikasi suara'],
         attendance: [CURRENT_USER.role === 'guru' ? 'Smart Selfie Attendance' : 'Monitoring Presensi', CURRENT_USER.role === 'guru' ? 'Presensi swafoto siswa dengan foto referensi' : 'Riwayat presensi masuk & rekap kuota bulanan siswa'],
         students: ['Data Siswa & Foto Referensi', 'Kelola data siswa dan unggah foto referensi presensi'],
@@ -6024,6 +6024,52 @@ function askClass() {
   }
 }
 setInterval(askClass, 400);
+
+/* ===== PROGRAM TAMBAHAN DI FORM SISWA ===== */
+function addProgramBoxes(selectId, current) {
+  const select = document.getElementById(selectId);
+  if (!select) return;
+  select.parentElement.insertAdjacentHTML('afterend', `<div class="col-span-full text-xs">
+    <p class="font-semibold text-slate-600 mb-1">Program Tambahan (opsional)</p>
+    <div id="extra-programs" class="grid grid-cols-2 gap-1.5 p-3 rounded-xl border border-slate-200"></div></div>`);
+  const holder = document.getElementById('extra-programs');
+  DB.programs.forEach(p => {
+    const label = document.createElement('label');
+    label.className = 'flex items-center gap-2';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = p.nama;
+    box.checked = current.includes(p.nama);
+    label.append(box, document.createTextNode(p.nama));
+    holder.appendChild(label);
+  });
+  // Kelas utama tidak perlu dicentang lagi sebagai program tambahan
+  const sync = () => holder.querySelectorAll('input').forEach(b => { b.disabled = b.value === select.value; b.parentElement.style.opacity = b.disabled ? .4 : 1; });
+  select.addEventListener('change', sync);
+  sync();
+}
+const pickedPrograms = () => [...document.querySelectorAll('#extra-programs input:checked:not(:disabled)')].map(b => b.value);
+
+const baseAddForm = openAddStudentModal, baseEditForm = openEditStudentModal, baseSaveNew = saveNewStudent, baseSaveEdit = saveEditStudent;
+openAddStudentModal = () => { baseAddForm(); addProgramBoxes('new-s-kelas', []); };
+openEditStudentModal = id => {
+  baseEditForm(id);
+  const s = DB.students.find(x => x.id === id);
+  addProgramBoxes('edit-s-kelas', (s?.programs || []).filter(p => p !== s.kelas_utama));
+};
+saveNewStudent = () => {
+  const extra = pickedPrograms(), known = new Set(DB.students.map(s => s.id));
+  baseSaveNew();
+  const added = DB.students.find(s => !known.has(s.id)); // kosong bila validasi gagal
+  if (added) added.programs = [added.kelas_utama, ...extra];
+};
+saveEditStudent = id => {
+  const extra = pickedPrograms();
+  baseSaveEdit(id);
+  const s = DB.students.find(x => x.id === id);
+  const saved = document.getElementById('global-modal').classList.contains('hidden');
+  if (s && saved) { s.programs = [s.kelas_utama, ...extra.filter(p => p !== s.kelas_utama)]; navigate('students'); }
+};
 
 resumeSession();
 
