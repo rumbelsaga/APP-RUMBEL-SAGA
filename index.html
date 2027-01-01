@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>RUMBEL SAGA - Sistem Manajemen Bimbingan Belajar</title>
+  <title>RUMBEL SAGA - Minat Belajar Menjadi Tumbuh</title>
   <meta name="theme-color" content="#0180df" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icon-192.png" />
@@ -4258,27 +4258,8 @@
       let created = 0;
       let skipped = 0;
       targets.forEach(s => {
-        const already = DB.payments.some(p => p.id_siswa === s.id && (p.periode || '').toLowerCase() === periode.toLowerCase());
-        if (already) { skipped++; return; }
-        const progName = s.kelas_utama || (Array.isArray(s.programs) && s.programs[0]) || 'Calistung';
-        const prog = DB.programs.find(pr => pr.nama.toLowerCase() === progName.toLowerCase());
-        const biaya = prog ? prog.biaya : 100000;
-        DB.payments.unshift({
-          no: generateInvoiceId(),
-          payment_id: '',
-          id_siswa: s.id,
-          nama: s.nama,
-          program: progName,
-          periode,
-          total: biaya,
-          dibayar: 0,
-          sisa: biaya,
-          status: 'Belum Bayar',
-          metode: 'Transfer Bank',
-          bukti_url: '',
-          catatan_admin: mode === 'bulk' ? 'Tagihan bulanan otomatis (Bulk)' : 'Tagihan bulanan (Pilihan Admin)'
-        });
-        created++;
+        const made = billPrograms(s, periode, mode === 'bulk' ? 'Tagihan bulanan otomatis (Bulk)' : 'Tagihan bulanan (Pilihan Admin)');
+        if (made) created += made; else skipped++;
       });
 
       closeModal();
@@ -6061,7 +6042,11 @@ saveNewStudent = () => {
   const extra = pickedPrograms(), known = new Set(DB.students.map(s => s.id));
   baseSaveNew();
   const added = DB.students.find(s => !known.has(s.id)); // kosong bila validasi gagal
-  if (added) added.programs = [added.kelas_utama, ...extra];
+  if (added) {
+    added.programs = [added.kelas_utama, ...extra];
+    const first = DB.payments.find(p => p.id_siswa === added.id); // tagihan kelas utama yang baru dibuat
+    if (first && extra.length) billPrograms(added, first.periode, 'Tagihan otomatis pendaftaran siswa baru');
+  }
 };
 saveEditStudent = id => {
   const extra = pickedPrograms();
@@ -6070,6 +6055,25 @@ saveEditStudent = id => {
   const saved = document.getElementById('global-modal').classList.contains('hidden');
   if (s && saved) { s.programs = [s.kelas_utama, ...extra.filter(p => p !== s.kelas_utama)]; navigate('students'); }
 };
+
+/* ===== SATU TAGIHAN PER PROGRAM ===== */
+function billPrograms(s, periode, catatan) {
+  const names = [...new Set([s.kelas_utama, ...(s.programs || [])].filter(Boolean))];
+  const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+  let made = 0;
+  names.forEach(name => {
+    const prog = DB.programs.find(p => same(p.nama, name));
+    if (!prog && name !== s.kelas_utama) return;
+    const mine = DB.payments.filter(p => p.id_siswa === s.id && same(p.program, name));
+    // Program paket dibayar sekali saja; program bulanan sekali tiap periode
+    if (prog?.kategori === 'Paket' ? mine.length : mine.some(p => same(p.periode, periode))) return;
+    const biaya = prog ? Number(prog.biaya) : 100000;
+    DB.payments.unshift({ no: generateInvoiceId(), payment_id: '', id_siswa: s.id, nama: s.nama, program: name, periode,
+      total: biaya, dibayar: 0, sisa: biaya, status: 'Belum Bayar', metode: 'Transfer Bank', bukti_url: '', catatan_admin: catatan });
+    made++;
+  });
+  return made;
+}
 
 resumeSession();
 
