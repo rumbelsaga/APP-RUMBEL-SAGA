@@ -5609,7 +5609,7 @@ function pending() {
     if (SNAP.redeem_active !== DB.redeem_active) ops.push({ set: 'redeem_active', value: DB.redeem_active });
     Object.entries(SETTING_KEYS).forEach(([k, ls]) => { const v = localStorage.getItem(ls); if (v && v !== SNAP['set_' + k]) ops.push({ set: k, value: JSON.parse(v), raw: v }); });
   }
-  return ops.filter(o => role === 'admin' || (role === 'guru' && (o.c === 'journals' || (o.isNew && (o.c === 'attendance' || o.c === 'redemptions')))) || (role === 'wali' && o.r && !o.isNew && (o.c === 'journals' || (o.c === 'payments' && String(o.r.bukti_url).startsWith('data:')))));
+  return ops.filter(o => role === 'admin' || (role === 'guru' && (o.c === 'journals' || (o.isNew && (o.c === 'attendance' || o.c === 'redemptions')))) || (role === 'kiosk' && o.isNew && o.c === 'attendance') || (role === 'wali' && o.r && !o.isNew && (o.c === 'journals' || (o.c === 'payments' && String(o.r.bukti_url).startsWith('data:')))));
 }
 
 async function send(o, idMap) {
@@ -5671,7 +5671,7 @@ handleLogin = async function (e) {
   showToast('Sedang masuk...', 'info');
   try {
     const remember = document.getElementById('login-remember').checked;
-    const res = await api('login', { username, password, ingat: remember });
+    const res = await api('login', { username, password, ingat: remember, kode: document.getElementById('login-code')?.value.trim() });
     TOKEN = res.token;
     saveToken(TOKEN, remember);
     CURRENT_USER = res.user;
@@ -5680,7 +5680,8 @@ handleLogin = async function (e) {
     startSession(res.user);
   } catch (err) {
     TOKEN = null; CURRENT_USER = null;
-    showToast(err.server ? err.message : 'Tidak bisa terhubung ke server.', 'error');
+    if (err.message === 'PERLU_KODE') askLoginCode();
+    else showToast(err.server ? err.message : 'Tidak bisa terhubung ke server.', 'error');
   } finally { BUSY = false; }
 };
 
@@ -5769,6 +5770,84 @@ async function resumeSession() {
     else showToast('Tidak bisa terhubung. Muat ulang saat internet tersedia.', 'error');
   } finally { BUSY = false; }
 }
+
+/* ===== AKUN KIOSK & GOOGLE AUTHENTICATOR ===== */
+function askLoginCode() {
+  if (!document.getElementById('login-code')) {
+    document.getElementById('login-remember').closest('label').insertAdjacentHTML('beforebegin',
+      '<input id="login-code" inputmode="text" autocomplete="one-time-code" placeholder="Kode 6 angka dari Google Authenticator" class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm" />');
+  }
+  document.getElementById('login-code').focus();
+  showToast('Masukkan kode Authenticator, lalu tekan Masuk lagi.', 'info');
+}
+
+document.head.insertAdjacentHTML('beforeend', '<style>body.kiosk aside, body.kiosk #mobile-bottom-nav, body.kiosk #mobile-drawer, body.kiosk header button { display: none !important; }</style>');
+const isKioskUser = () => CURRENT_USER?.role === 'kiosk';
+const baseNavigate = navigate, baseMenus = buildMenus;
+navigate = page => baseNavigate(isKioskUser() ? 'face_attendance' : page);
+buildMenus = () => { if (!isKioskUser()) baseMenus(); };
+
+document.body.insertAdjacentHTML('beforeend',
+  '<button type="button" id="btn-security" onclick="openSecurityModal()" class="hidden fixed bottom-32 right-4 z-40 px-3 py-2 rounded-full bg-white border border-slate-200 shadow-lg text-[11px] font-bold text-slate-700">🛡️ Keamanan</button>' +
+  '<button type="button" id="btn-kiosk-exit" onclick="logout()" class="hidden fixed bottom-4 right-4 z-40 px-3 py-2 rounded-full bg-red-50 border border-red-200 text-[11px] font-bold text-red-600">Keluar Kiosk</button>');
+setInterval(() => {
+  document.body.classList.toggle('kiosk', isKioskUser());
+  document.getElementById('btn-kiosk-exit').classList.toggle('hidden', !isKioskUser());
+  document.getElementById('btn-security').classList.toggle('hidden', !TOKEN || CURRENT_USER?.role !== 'admin' || ACTIVE_PAGE !== 'dashboard');
+  if (isKioskUser()) document.getElementById('btn-password').classList.add('hidden');
+}, 500);
+
+const secInput = (id, label, type = 'text') => `<input id="${id}" type="${type}" placeholder="${label}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />`;
+const secButton = (label, action) => `<button type="button" onclick="${action}" class="w-full py-2.5 bg-brandBlue text-white text-xs font-bold rounded-xl">${label}</button>`;
+const secValue = id => document.getElementById(id).value.trim();
+
+async function secCall(action, body) {
+  try { return await api(action, body); }
+  catch (e) { showToast(e.server ? e.message : 'Tidak bisa terhubung ke server.', 'error'); return null; }
+}
+
+async function openSecurityModal() {
+  const status = await secCall('status2fa');
+  if (!status) return;
+  openModal('Keamanan', `<div class="space-y-3">
+    <h4 class="text-xs font-bold text-slate-800">Akun Kiosk Absen</h4>
+    ${secInput('kiosk-user', 'Username kiosk')}${secInput('kiosk-pass', 'Password kiosk (minimal 8 karakter)', 'password')}${secButton('Simpan Akun Kiosk', 'saveKiosk()')}
+    <hr />
+    <h4 class="text-xs font-bold text-slate-800">Google Authenticator: ${status.aktif ? 'AKTIF' : 'belum aktif'}</h4>
+    <div id="sec-2fa" class="space-y-3">${secInput('sec-pass', 'Password admin', 'password')}
+      ${status.aktif ? secInput('sec-code', 'Kode 6 angka') + secButton('Matikan Authenticator', 'stop2fa()') : secButton('Aktifkan Authenticator', 'begin2fa()')}</div>
+  </div>`);
+}
+
+async function saveKiosk() {
+  if (await secCall('akunKiosk', { username: secValue('kiosk-user'), password: secValue('kiosk-pass') })) showToast('Akun kiosk tersimpan.', 'success');
+}
+
+async function begin2fa() {
+  const res = await secCall('mulai2fa', { password: secValue('sec-pass') });
+  if (!res) return;
+  document.getElementById('sec-2fa').innerHTML = `<p class="text-xs text-slate-600">Di Google Authenticator tekan <b>+</b>, lalu pindai kode ini atau masukkan kuncinya secara manual.</p>
+    <div id="sec-qr" class="flex justify-center"></div><p class="text-xs font-mono font-bold text-center break-all">${res.secret}</p>
+    ${secInput('sec-code', 'Kode 6 angka yang muncul')}${secButton('Konfirmasi', 'confirm2fa()')}`;
+  // QR dibuat di perangkat ini, kunci rahasia tidak dikirim ke layanan lain
+  const draw = () => new QRCode(document.getElementById('sec-qr'), { text: res.uri, width: 180, height: 180 });
+  if (window.QRCode) return draw();
+  const script = document.createElement('script');
+  script.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+  script.onload = draw;
+  document.head.appendChild(script);
+}
+
+async function confirm2fa() {
+  const res = await secCall('aktifkan2fa', { kode: secValue('sec-code') });
+  if (res) document.getElementById('sec-2fa').innerHTML = `<p class="text-xs font-bold text-red-600">Aktif. Catat kode cadangan ini sekarang, hanya tampil sekali. Tiap kode hanya bisa dipakai satu kali.</p>
+    <pre class="text-sm font-mono bg-slate-50 rounded-xl p-3">${res.backup.join('\n')}</pre>`;
+}
+
+async function stop2fa() {
+  if (await secCall('matikan2fa', { password: secValue('sec-pass'), kode: secValue('sec-code') })) { closeModal(); showToast('Authenticator dimatikan.', 'success'); }
+}
+
 resumeSession();
 
 /* ===== QRIS: PERBESAR & DOWNLOAD ===== */
