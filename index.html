@@ -794,7 +794,7 @@
       });
 
       const titles = {
-        dashboard: ['Dashboard', ({ admin: 'Ringkasan operasional RUMBEL SAGA', guru: 'Ringkasan mengajar dan jurnal Anda', siswa: 'Ringkasan belajar dan kehadiranmu', wali: 'Dampingi langkah belajar Ananda setiap hari' })[CURRENT_USER?.role] || 'Ringkasan RUMBEL SAGA'],
+        dashboard: ['Dashboard', ({ admin: 'Ringkasan operasional RUMBEL SAGA', guru: 'Ringkasan mengajar dan jurnal Anda', siswa: 'Ringkasan belajar dan kehadiranmu', wali: 'Pantau perkembangan belajar putra-putri Anda' })[CURRENT_USER?.role] || 'Ringkasan RUMBEL SAGA'],
         face_attendance: ['Absen Wajah (Kiosk Kantor)', 'Standby webcam untuk presensi otomatis dengan notifikasi suara'],
         attendance: [CURRENT_USER.role === 'guru' ? 'Smart Selfie Attendance' : 'Monitoring Presensi', CURRENT_USER.role === 'guru' ? 'Presensi swafoto siswa dengan foto referensi' : 'Riwayat presensi masuk & rekap kuota bulanan siswa'],
         students: ['Data Siswa & Foto Referensi', 'Kelola data siswa dan unggah foto referensi presensi'],
@@ -4415,13 +4415,17 @@
       win.document.write(`
         <html><head><title>Struk ${p.no} - ${cfg.pdf_title}</title>
         <style>
-          body{font-family:'Courier New',monospace;width:280px;margin:0 auto;padding:12px;color:#000;font-size:12px;line-height:1.4}
-          .c{text-align:center}.b{font-weight:bold}.hr{border-top:1px dashed #000;margin:8px 0}
-          .row{display:flex;justify-content:space-between;gap:8px;margin:2px 0}
-          @media print{body{margin:0;padding:4px}}
+          /* Kertas 58 mm: area cetak hanya sekitar 48 mm, jadi tidak boleh lebih lebar agar tidak diperkecil */
+          @page{size:58mm auto;margin:0}
+          *{color:#000!important;font-weight:700}
+          body{font-family:Arial,Helvetica,sans-serif;width:48mm;margin:0 auto;padding:1mm;font-size:12px;line-height:1.35}
+          .c{text-align:center}.b{font-weight:900}.hr{border-top:2px dashed #000;margin:6px 0}
+          .row{display:flex;justify-content:space-between;gap:6px;margin:2px 0}
+          .row span:last-child{text-align:right;overflow-wrap:anywhere}
+          @media print{body{margin:0}}
         </style></head><body>
           <div class="c b" style="font-size:15px">LKP RUMBEL SAGA</div>
-          <div class="c" style="font-size:10px">Lembaga Kursus dan Bimbingan Belajar</div>
+          <div class="c" style="font-size:11px">Lembaga Kursus dan Bimbingan Belajar</div>
           <div class="hr"></div>
           <div class="row"><span>No. Inv</span><span>${p.no}</span></div>
           <div class="row"><span>ID Bayar</span><span>${p.payment_id || '-'}</span></div>
@@ -4437,7 +4441,7 @@
           <div class="row"><span>Sisa</span><span>${rupiah(p.sisa || 0)}</span></div>
           <div class="row"><span>Status</span><span class="b">${p.status.toUpperCase()}</span></div>
           <div class="hr"></div>
-          <div class="c" style="font-size:10px;margin-top:8px">Terima kasih atas pembayaran Anda.<br/>Simpan struk ini sebagai bukti sah.</div>
+          <div class="c" style="font-size:11px;margin-top:8px">Terima kasih atas pembayaran Anda.<br/>Simpan struk ini sebagai bukti sah.</div>
           <script>window.onload=function(){window.print();}<\/script>
         </body></html>
       `);
